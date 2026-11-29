@@ -79,3 +79,7 @@ crashlytics-build.properties
 # Paid third-party Asset Store plugins (do not push to Git)
 /[Aa]ssets/Plugins/AllIn1Assets/
 /[Aa]ssets/Plugins/AllIn1Assets.meta
+
+# Local AI agent skills
+/.agents/
+/skills-lock.json
