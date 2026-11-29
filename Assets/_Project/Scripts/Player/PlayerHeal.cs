@@ -12,12 +12,10 @@ public class PlayerHeal : MonoBehaviour
     [SerializeField] private int animaCost = 33;            // Tiêu tốn ~1/3 bình mana mặc định (100)
     [SerializeField] private float timeToHeal = 2f;         // Cần giữ chặt phím trong 2 giây
 
-    [Header("Input Settings")]
-    [SerializeField] private KeyCode healKey = KeyCode.S;   // Giữ phím S để hồi máu giống yêu cầu
-
     private Player player;
     private float holdTimer;
     private bool isHealing;
+    public bool IsHealing => isHealing;
 
     void Start()
     {
@@ -37,25 +35,34 @@ public class PlayerHeal : MonoBehaviour
         HandleHealFocus();
     }
 
+    void FixedUpdate()
+    {
+        if (isHealing && !player.Movement.isDashing)
+        {
+            // Khóa không cho nhân vật di chuyển ngang lúc đang vận công bằng cách triệt tiêu vận tốc X trong FixedUpdate
+            player.rb.linearVelocity = new Vector2(0f, player.rb.linearVelocity.y);
+        }
+    }
+
     /// <summary>
     /// Xử lý logic nhấn giữ phím và tích lũy thời gian vận công.
     /// </summary>
     private void HandleHealFocus()
     {
-        // 1. Nếu nhấn giữ phím S VÀ đang đứng yên dưới đất
-        if (Input.GetKey(healKey) && player.IsGrounded() && Mathf.Abs(player.rb.linearVelocity.x) < 0.1f)
+        // 1. Nếu nhấn giữ phím Heal VÀ đang đứng yên dưới đất
+        if (player.HealHeld && player.IsGrounded() && Mathf.Abs(player.rb.linearVelocity.x) < 0.1f)
         {
             // Kiểm tra điều kiện: Máu chưa đầy và đủ Anima mới cho phép tụ lực
             if (player.health.IsHealthFull())
             {
-                Debug.Log("Máu đã đầy, không cần hồi!");
+                if (player.HealPressedThisFrame) Debug.Log("Máu đã đầy, không cần hồi!");
                 InterruptHeal();
                 return;
             }
 
             if (!player.Anima.HasEnoughAnima(animaCost))
             {
-                Debug.Log("Không đủ Anima để hồi máu!");
+                if (player.HealPressedThisFrame) Debug.Log("Không đủ Anima để hồi máu!");
                 InterruptHeal();
                 return;
             }
@@ -68,9 +75,6 @@ public class PlayerHeal : MonoBehaviour
                 // Bạn có thể kích hoạt Animation vận công (Focus/Cast) tại đây:
                 // player.anim.SetBool("isHealing", true);
             }
-
-            // Khóa không cho nhân vật di chuyển ngang lúc đang vận công bằng cách triệt tiêu vận tốc X
-            player.rb.linearVelocity = new Vector2(0f, player.rb.linearVelocity.y);
 
             // Tích lũy thời gian giữ phím
             holdTimer += Time.deltaTime;

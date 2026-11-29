@@ -38,6 +38,10 @@ public class Entity : MonoBehaviour
 
     protected SpriteRenderer[] allSpriteRenderers;
 
+    private ContactFilter2D groundFilter;
+    private ContactFilter2D wallFilter;
+    private readonly Collider2D[] overlapResults = new Collider2D[1];
+
     public LayerMask GetGroundLayer() => groundCheckLayer;
     public LayerMask GetWallLayer() => wallCheckLayer;
 
@@ -50,6 +54,16 @@ public class Entity : MonoBehaviour
         spriteRenderer = GetComponentInChildren<SpriteRenderer>();
         allSpriteRenderers = GetComponentsInChildren<SpriteRenderer>(true);
         anim = GetComponentInChildren<Animator>();
+
+        groundFilter = new ContactFilter2D();
+        groundFilter.SetLayerMask(groundCheckLayer);
+        groundFilter.useLayerMask = true;
+        groundFilter.useTriggers = false;
+
+        wallFilter = new ContactFilter2D();
+        wallFilter.SetLayerMask(wallCheckLayer);
+        wallFilter.useLayerMask = true;
+        wallFilter.useTriggers = false;
     }
 
     /// <summary>
@@ -81,11 +95,11 @@ public class Entity : MonoBehaviour
         {
             if (useBoxCheck && groundCheckSize.x > 0f && groundCheckSize.y > 0f)
             {
-                isGroundedCached = Physics2D.OverlapBox(groundCheckPosition.position, groundCheckSize, 0f, groundCheckLayer);
+                isGroundedCached = Physics2D.OverlapBox(groundCheckPosition.position, groundCheckSize, 0f, groundFilter, overlapResults) > 0;
             }
             else
             {
-                isGroundedCached = Physics2D.OverlapCircle(groundCheckPosition.position, groundCheckRadius, groundCheckLayer);
+                isGroundedCached = Physics2D.OverlapCircle(groundCheckPosition.position, groundCheckRadius, groundFilter, overlapResults) > 0;
             }
             lastGroundedFrame = Time.frameCount;
         }
@@ -104,11 +118,11 @@ public class Entity : MonoBehaviour
         {
             if (useBoxCheck && wallCheckSize.x > 0f && wallCheckSize.y > 0f)
             {
-                isTouchingWallCached = Physics2D.OverlapBox(wallCheckPosition.position, wallCheckSize, 0f, wallCheckLayer);
+                isTouchingWallCached = Physics2D.OverlapBox(wallCheckPosition.position, wallCheckSize, 0f, wallFilter, overlapResults) > 0;
             }
             else
             {
-                isTouchingWallCached = Physics2D.OverlapCircle(wallCheckPosition.position, wallCheckRadius, wallCheckLayer);
+                isTouchingWallCached = Physics2D.OverlapCircle(wallCheckPosition.position, wallCheckRadius, wallFilter, overlapResults) > 0;
             }
             lastWallFrame = Time.frameCount;
         }

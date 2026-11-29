@@ -13,14 +13,27 @@ public class FlyingSword : MonoBehaviour
 
     private Vector3 velocity = Vector3.zero;
     private Vector3 currentOffset; // [THÊM MỚI] Dùng để lật offset sang bên kia Player
+    private Rigidbody2D playerRb;
 
     void Start()
     {
         // Tự động tìm Player bằng Tag nếu chưa kéo thả (Để thuận tiện)
         if (playerTransform == null)
         {
-            GameObject playerObj = GameObject.FindWithTag("Player");
-            if (playerObj != null) playerTransform = playerObj.transform;
+            if (Player.Instance != null)
+            {
+                playerTransform = Player.Instance.transform;
+            }
+            else
+            {
+                GameObject playerObj = GameObject.FindWithTag("Player");
+                if (playerObj != null) playerTransform = playerObj.transform;
+            }
+        }
+
+        if (playerTransform != null)
+        {
+            playerRb = playerTransform.GetComponent<Rigidbody2D>();
         }
         currentOffset = offset; // Khởi tạo offset ban đầu
     }
@@ -50,7 +63,6 @@ public class FlyingSword : MonoBehaviour
     /// </summary>
     void HandleSwordFlip()
     {
-        Rigidbody2D playerRb = playerTransform.GetComponent<Rigidbody2D>();
         if (playerRb == null) return;
 
         float playerHorizontalVelocity = playerRb.linearVelocity.x;

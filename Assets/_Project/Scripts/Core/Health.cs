@@ -10,7 +10,8 @@ public class Health : MonoBehaviour
     [Header("I-Frames & Flashing")]
     [SerializeField] private float invincibleDuration = 1.5f; // Thời gian bất tử
     [SerializeField] private float flashInterval = 0.15f;     // Tốc độ nhấp nháy
-    private bool isInvincible = false;
+    private bool isDamageInvincible = false;
+    private bool isDashInvincible = false;
     private SpriteRenderer spriteRenderer;
     private int normalPlayerLayer; // id của Layer "Player"
     private int invinciblePlayerLayer; // id của Layer "PlayerInvincible"
@@ -25,13 +26,15 @@ public class Health : MonoBehaviour
 
     private Rigidbody2D rb;
     private PlayerMovement playerMovement;
+    private Player playerHub;
     private SpriteRenderer[] allSpriteRenderers;
     private WaitForSeconds flashWait;
     private WaitForSeconds knockbackWait;
+    private Coroutine invincibleCoroutine;
+    private Coroutine knockbackCoroutine;
 
-    void Start()
+    void Awake()
     {
-        currentHealth = maxHealth;
         rb = GetComponent<Rigidbody2D>();
         spriteRenderer = GetComponent<SpriteRenderer>();
         allSpriteRenderers = GetComponentsInChildren<SpriteRenderer>(true);
@@ -41,15 +44,56 @@ public class Health : MonoBehaviour
         if (isPlayer)
         {
             playerMovement = GetComponent<PlayerMovement>();
+            playerHub = GetComponent<Player>();
+            normalPlayerLayer = LayerMask.NameToLayer("Player");
+            invinciblePlayerLayer = LayerMask.NameToLayer("PlayerInvincible");
+        }
+    }
 
-            normalPlayerLayer = LayerMask.NameToLayer("Player"); // id của Layer "Player"   
-            invinciblePlayerLayer = LayerMask.NameToLayer("PlayerInvincible"); // id của Layer "PlayerInvincible"
+    void Start()
+    {
+        currentHealth = maxHealth;
+    }
+
+    private void OnDisable()
+    {
+        StopActiveCoroutines();
+        SetAlpha(1f);
+        isDamageInvincible = false;
+        isDashInvincible = false;
+        if (isPlayer)
+        {
+            UpdatePlayerLayer();
+        }
+    }
+
+    private void StopActiveCoroutines()
+    {
+        if (invincibleCoroutine != null)
+        {
+            StopCoroutine(invincibleCoroutine);
+            invincibleCoroutine = null;
+        }
+        if (knockbackCoroutine != null)
+        {
+            StopCoroutine(knockbackCoroutine);
+            knockbackCoroutine = null;
+        }
+    }
+
+    private void UpdatePlayerLayer()
+    {
+        if (!isPlayer) return;
+        int targetLayer = (isDamageInvincible || isDashInvincible) ? invinciblePlayerLayer : normalPlayerLayer;
+        if (targetLayer >= 0)
+        {
+            gameObject.layer = targetLayer;
         }
     }
 
     public void TakeDamage(float damageAmount, Vector2 attackerPosition)
     {
-        if (isPlayer && isInvincible) return; // Nếu là player và đang trong trạng thái bất tử, không nhận sát thương
+        if (isPlayer && isDamageInvincible) return; // Nếu là player và đang trong trạng thái bất tử, không nhận sát thương
 
         currentHealth -= damageAmount;
         Debug.Log(gameObject.name + " Mau con: " + currentHealth);
@@ -66,7 +110,8 @@ public class Health : MonoBehaviour
 
             if (isPlayer)
             {
-                StartCoroutine(BecomeInvincibleRoutine());
+                if (invincibleCoroutine != null) StopCoroutine(invincibleCoroutine);
+                invincibleCoroutine = StartCoroutine(BecomeInvincibleRoutine());
             }
         }
         else
@@ -80,17 +125,17 @@ public class Health : MonoBehaviour
     {
         if (rb == null) return;
 
-        if (isPlayer)
+        if (isPlayer && playerHub != null)
         {
-            Player playerHub = GetComponent<Player>();
-            if (playerHub != null) playerHub.Heal.InterruptHeal();
+            playerHub.Heal.InterruptHeal();
         }
 
         float knockbackDirection = transform.position.x > attackerPosition.x ? 1f : -1f;
         rb.linearVelocity = Vector2.zero;
         rb.AddForce(new Vector2(knockbackDirection * knockbackForceX, knockbackForceY), ForceMode2D.Impulse);
 
-        StartCoroutine(KnockbackRoutine());
+        if (knockbackCoroutine != null) StopCoroutine(knockbackCoroutine);
+        knockbackCoroutine = StartCoroutine(KnockbackRoutine());
     }
 
     private IEnumerator KnockbackRoutine()
@@ -100,13 +145,13 @@ public class Health : MonoBehaviour
             playerMovement.ApplyKnockbackStun(knockbackDuration);
         }
         yield return knockbackWait;
+        knockbackCoroutine = null;
     }
 
     private IEnumerator BecomeInvincibleRoutine()
     {
-        isInvincible = true;
-
-        gameObject.layer = invinciblePlayerLayer; // chuyển layer sang "PlayerInvincible" để tránh va chạm với kẻ thù
+        isDamageInvincible = true;
+        UpdatePlayerLayer();
 
         float timer = 0f;
         while (timer < invincibleDuration) // chạy trong khoảng thời gian bất tử cho đến khi hết invincibleDuration
@@ -124,8 +169,9 @@ public class Health : MonoBehaviour
         }
 
         SetAlpha(1f);
-        gameObject.layer = normalPlayerLayer; // chuyển layer trở lại "Player" để nhận va chạm với kẻ thù
-        isInvincible = false; 
+        isDamageInvincible = false;
+        UpdatePlayerLayer();
+        invincibleCoroutine = null;
     }
 
     private void SetAlpha(float alpha)
@@ -144,11 +190,12 @@ public class Health : MonoBehaviour
         }
     }
 
-    public void SetDashInvincibility(bool isInvincible) // Hàm này được gọi từ PlayerDash.cs để đặt trạng thái bất tử khi dash
+    public void SetDashInvincibility(bool isInvincible) // Hàm này được gọi từ PlayerSwordTech.cs để đặt trạng thái bất tử khi dash
     {
         if (isPlayer)
         {
-            gameObject.layer = isInvincible ? LayerMask.NameToLayer("PlayerInvincible") : LayerMask.NameToLayer("Player");
+            isDashInvincible = isInvincible;
+            UpdatePlayerLayer();
         }
     }
 
@@ -157,10 +204,13 @@ public class Health : MonoBehaviour
         Debug.Log(gameObject.name + " đã chết!");
         if (isPlayer)
         {
+            StopActiveCoroutines();
+            SetAlpha(1f);
             currentHealth = maxHealth;
             if (spriteRenderer != null) spriteRenderer.enabled = true;
-            gameObject.layer = normalPlayerLayer;
-            isInvincible = false;
+            isDamageInvincible = false;
+            isDashInvincible = false;
+            UpdatePlayerLayer();
 
             Debug.Log("Player hồi sinh tạm thời để test!");
         }

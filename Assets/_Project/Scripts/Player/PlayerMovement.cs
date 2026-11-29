@@ -50,8 +50,11 @@ public class PlayerMovement : MonoBehaviour
     private bool isAtApex;
     private float jumpBufferCounter;
     private bool isJumping;
+    private bool jumpCutRequested;
 
     private Player player;
+    private ContactFilter2D groundRayFilter;
+    private readonly RaycastHit2D[] cornerHitResults = new RaycastHit2D[1];
     private bool isWallSliding = false;
     private bool isWallJumping = false;
     private bool isWallFreezing = false;
@@ -76,6 +79,14 @@ public class PlayerMovement : MonoBehaviour
             headCheckPosition = transform.Find("headCheck");
         }
 
+        if (player != null)
+        {
+            groundRayFilter = new ContactFilter2D();
+            groundRayFilter.SetLayerMask(player.GetGroundLayer());
+            groundRayFilter.useLayerMask = true;
+            groundRayFilter.useTriggers = false;
+        }
+
         RecalculatePhysics();
     }
 
@@ -97,9 +108,10 @@ public class PlayerMovement : MonoBehaviour
         calculatedJumpVelocity = calculatedGravity * timeToJumpApex;
 
         if (player == null) player = GetComponent<Player>();
-        if (player != null && player.rb != null)
+        Rigidbody2D targetRb = (player != null && player.rb != null) ? player.rb : GetComponent<Rigidbody2D>();
+        if (targetRb != null)
         {
-            player.rb.gravityScale = calculatedGravity / Mathf.Abs(Physics2D.gravity.y);
+            targetRb.gravityScale = calculatedGravity / Mathf.Abs(Physics2D.gravity.y);
         }
     }
 
@@ -120,14 +132,10 @@ public class PlayerMovement : MonoBehaviour
             jumpBufferCounter -= Time.deltaTime;
         }
 
-        // 2. Thả phím nhảy sớm (Variable Jump Height)
+        // 2. Thả phím nhảy sớm (Variable Jump Height) - ghi nhận intent để FixedUpdate xử lý vật lý
         if (player.jumpUpInput)
         {
-            if (player.rb.linearVelocity.y > 0f && isJumping)
-            {
-                player.rb.linearVelocity = new Vector2(player.rb.linearVelocity.x, player.rb.linearVelocity.y * jumpCutMultiplier);
-                isJumping = false;
-            }
+            jumpCutRequested = true;
             player.UseJumpUpInput();
         }
 
@@ -143,9 +151,19 @@ public class PlayerMovement : MonoBehaviour
         CheckCornerCorrection();
         HandleWallSlideState();
 
-        if (!isWallJumping)
+        if (!isWallJumping && (player.Heal == null || !player.Heal.IsHealing))
         {
             MovePlayer();
+        }
+
+        if (jumpCutRequested)
+        {
+            jumpCutRequested = false;
+            if (player.rb.linearVelocity.y > 0f && isJumping)
+            {
+                player.rb.linearVelocity = new Vector2(player.rb.linearVelocity.x, player.rb.linearVelocity.y * jumpCutMultiplier);
+                isJumping = false;
+            }
         }
 
         ApplyCustomGravity();
@@ -250,8 +268,8 @@ public class PlayerMovement : MonoBehaviour
 
         Vector2 rayOrigin = headCheckPosition.position;
 
-        bool leftHit = Physics2D.Raycast(rayOrigin - new Vector2(cornerCorrectionDistance, 0), Vector2.up, headCheckDistance, player.GetGroundLayer());
-        bool rightHit = Physics2D.Raycast(rayOrigin + new Vector2(cornerCorrectionDistance, 0), Vector2.up, headCheckDistance, player.GetGroundLayer());
+        bool leftHit = Physics2D.Raycast(rayOrigin - new Vector2(cornerCorrectionDistance, 0), Vector2.up, groundRayFilter, cornerHitResults, headCheckDistance) > 0;
+        bool rightHit = Physics2D.Raycast(rayOrigin + new Vector2(cornerCorrectionDistance, 0), Vector2.up, groundRayFilter, cornerHitResults, headCheckDistance) > 0;
 
         if (leftHit && !rightHit)
         {

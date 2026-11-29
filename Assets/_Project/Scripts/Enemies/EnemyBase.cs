@@ -43,6 +43,12 @@ public class EnemyBase : Entity, IEnemy
         if (currentState == EnemyState.Die || currentState == EnemyState.Surprised) return;
 
         EvaluateState();
+    }
+
+    protected virtual void FixedUpdate()
+    {
+        if (currentState == EnemyState.Die || currentState == EnemyState.Surprised) return;
+
         HandleStateBehavior();
     }
 

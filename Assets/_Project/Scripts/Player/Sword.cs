@@ -30,6 +30,9 @@ public class Sword : MonoBehaviour
     // Cache WaitForSeconds để tránh tạo rác bộ nhớ (GC Alloc)
     private WaitForSeconds freezeWait;
     private readonly WaitForSeconds delayStuckWait = new WaitForSeconds(0.01f);
+    private Coroutine stopAndReturnCoroutine;
+    private Coroutine delayStuckCoroutine;
+    private System.Action<Sword> onReturnToPool;
 
     public bool CanDashTo { get; private set; } = true;
     public bool CanBePickedUp { get; private set; } = false;
@@ -40,22 +43,47 @@ public class Sword : MonoBehaviour
         freezeWait = new WaitForSeconds(freezeDuration);
     }
 
-    void Start()
+    void OnDisable()
     {
-        startPosition = transform.position;
+        StopSwordCoroutines();
+    }
+
+    private void StopSwordCoroutines()
+    {
+        if (stopAndReturnCoroutine != null)
+        {
+            StopCoroutine(stopAndReturnCoroutine);
+            stopAndReturnCoroutine = null;
+        }
+        if (delayStuckCoroutine != null)
+        {
+            StopCoroutine(delayStuckCoroutine);
+            delayStuckCoroutine = null;
+        }
+    }
+
+    private void Despawn()
+    {
+        StopSwordCoroutines();
+        if (rb != null)
+        {
+            rb.linearVelocity = Vector2.zero;
+            rb.angularVelocity = 0f;
+        }
+
+        if (onReturnToPool != null)
+        {
+            onReturnToPool.Invoke(this);
+        }
+        else
+        {
+            Destroy(gameObject);
+        }
     }
 
     void Update()
     {
-        if (isStuck) return;
-
-        if (isReturning)
-        {
-            HandleReturnToPlayer();
-            return;
-        }
-
-        if (isStopped) return;
+        if (isStuck || isReturning || isStopped) return;
 
         // Tối ưu hóa: Chỉ cập nhật khoảng cách nhặt nếu chưa được phép nhặt
         if (!CanBePickedUp && playerTransform != null)
@@ -70,7 +98,18 @@ public class Sword : MonoBehaviour
         float currentSqrDistance = (transform.position - startPosition).sqrMagnitude;
         if (currentSqrDistance >= maxFlyDistance * maxFlyDistance)
         {
-            StartCoroutine(StopAndReturnRoutine());
+            if (stopAndReturnCoroutine != null) StopCoroutine(stopAndReturnCoroutine);
+            stopAndReturnCoroutine = StartCoroutine(StopAndReturnRoutine());
+        }
+    }
+
+    void FixedUpdate()
+    {
+        if (isStuck) return;
+
+        if (isReturning)
+        {
+            HandleReturnToPlayer();
         }
     }
 
@@ -90,6 +129,7 @@ public class Sword : MonoBehaviour
         {
             isReturning = true;
         }
+        stopAndReturnCoroutine = null;
     }
 
     /// <summary>
@@ -99,15 +139,15 @@ public class Sword : MonoBehaviour
     {
         if (playerTransform == null)
         {
-            Destroy(gameObject);
+            Despawn();
             return;
         }
 
         Vector2 playerPos = playerTransform.position;
-        Vector2 currentPos = transform.position;
+        Vector2 currentPos = rb.position;
 
         Vector2 returnDirection = (playerPos - currentPos).normalized;
-        rb.linearVelocity = returnDirection * returnSpeed;
+        rb.MovePosition(currentPos + returnDirection * (returnSpeed * Time.fixedDeltaTime));
 
         float sqrDistanceToPlayer = (currentPos - playerPos).sqrMagnitude;
 
@@ -117,17 +157,22 @@ public class Sword : MonoBehaviour
         }
         if (sqrDistanceToPlayer < 0.25f) // 0.5f * 0.5f = 0.25f
         {
-            Destroy(gameObject);
+            Despawn();
         }
     }
 
     /// <summary>
     /// Phóng thanh kiếm bay theo một hướng xác định với vận tốc bay thiết lập ban đầu.
     /// </summary>
-    public void Launch(Vector2 launchDirection, Transform player)
+    public void Launch(Vector2 launchDirection, Transform player, System.Action<Sword> returnToPoolCallback = null)
     {
+        StopSwordCoroutines();
+        onReturnToPool = returnToPoolCallback;
+        startPosition = transform.position;
+
         if (rb == null) rb = GetComponent<Rigidbody2D>();
-        rb.bodyType = RigidbodyType2D.Dynamic; // Reset lại bodyType phòng trường hợp tái sử dụng từ Pool
+        rb.bodyType = RigidbodyType2D.Dynamic; // Reset lại bodyType khi tái sử dụng từ Pool
+        rb.angularVelocity = 0f;
         rb.linearVelocity = launchDirection * flyingSpeed;
         transform.rotation = Quaternion.identity;
 
@@ -160,7 +205,10 @@ public class Sword : MonoBehaviour
         if (((1 << other.gameObject.layer) & groundLayer) != 0)
         {
             if (isReturning) return;
-            if (!isStuck) StartCoroutine(DelayStuckRoutine());
+            if (!isStuck && delayStuckCoroutine == null)
+            {
+                delayStuckCoroutine = StartCoroutine(DelayStuckRoutine());
+            }
         }
     }
 
@@ -169,7 +217,7 @@ public class Sword : MonoBehaviour
         CanBePickedUp = true;
         isStuck = true;
         isReturning = false;
-        StopAllCoroutines();
+        StopSwordCoroutines();
 
         rb.linearVelocity = Vector2.zero;
         rb.angularVelocity = 0f;
@@ -179,6 +227,7 @@ public class Sword : MonoBehaviour
     IEnumerator DelayStuckRoutine()
     {
         yield return delayStuckWait; // Sử dụng biến cache tránh tạo rác
+        delayStuckCoroutine = null;
         StuckInWall();
     }
 
@@ -189,7 +238,7 @@ public class Sword : MonoBehaviour
     {
         isStuck = false;
         isStopped = true;
-        StopAllCoroutines();
+        StopSwordCoroutines();
 
         rb.bodyType = RigidbodyType2D.Kinematic;
         isReturning = true;
@@ -202,7 +251,7 @@ public class Sword : MonoBehaviour
     {
         isReturning = false;
         isStopped = true;
-        StopAllCoroutines();
+        StopSwordCoroutines();
 
         rb.linearVelocity = Vector2.zero;
         rb.bodyType = RigidbodyType2D.Kinematic;

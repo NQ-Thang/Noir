@@ -34,10 +34,8 @@ public class PlayerCombat : MonoBehaviour
     {
         if (player.Movement.isDashing) return;
 
-        RotateAttackPointTowardsMouse();
-
         // Tối ưu hóa: Loại bỏ hoàn toàn so sánh null (vì Player Hub cam kết SwordTech luôn tồn tại)
-        if (Input.GetMouseButtonDown(0) && !player.SwordTech.HasActiveSword())
+        if (player.AttackPressed && !player.SwordTech.HasActiveSword())
         {
             PerformMeleeAttack();
         }
@@ -46,6 +44,8 @@ public class PlayerCombat : MonoBehaviour
     void PerformMeleeAttack()
     {
         if (attackPoint == null) return;
+
+        RotateAttackPointTowardsMouse();
 
         //Sử dụng trực tiếp bộ lọc enemyContactFilter đã được cache sẵn từ Start
         int numColliders = Physics2D.OverlapCircle(attackPoint.position, attackRange, enemyContactFilter, hitEnemies);
@@ -75,7 +75,7 @@ public class PlayerCombat : MonoBehaviour
     {
         if (attackPoint == null || mainCamera == null) return;
 
-        Vector3 mouseWorldPosition = mainCamera.ScreenToWorldPoint(Input.mousePosition);
+        Vector3 mouseWorldPosition = mainCamera.ScreenToWorldPoint(player.GetPointerScreenPosition());
         mouseWorldPosition.z = 0f;
 
         Vector3 direction = (mouseWorldPosition - transform.position).normalized;

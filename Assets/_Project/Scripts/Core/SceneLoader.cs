@@ -204,12 +204,17 @@ public class SceneLoader : MonoBehaviour
         if (chosenSpawn != null && persistentPlayer != null)
         {
             Vector3 positionDelta = chosenSpawn.transform.position - persistentPlayer.position;
-            persistentPlayer.position = chosenSpawn.transform.position;
             Rigidbody2D rb = persistentPlayer.GetComponent<Rigidbody2D>();
             if (rb != null)
             {
+                rb.position = chosenSpawn.transform.position;
                 rb.linearVelocity = Vector2.zero;
             }
+            else
+            {
+                persistentPlayer.position = chosenSpawn.transform.position;
+            }
+            Physics2D.SyncTransforms();
 
             if (cmConfiner != null)
             {

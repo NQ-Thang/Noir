@@ -13,6 +13,8 @@ public class PlayerSwordTech : MonoBehaviour
     [SerializeField] private GameObject swordPrefab;
 
     private GameObject activeSword;
+    private Sword activeSwordScript;
+    private readonly Stack<Sword> swordPool = new Stack<Sword>();
     private bool throwInput;
 
     [Header("Dash to Sword Settings")]
@@ -63,8 +65,11 @@ public class PlayerSwordTech : MonoBehaviour
         }
         else
         {
-            if (Input.GetMouseButtonDown(1)) throwInput = true;
-            if (Input.GetKeyDown(KeyCode.R)) RecallSword();
+            if (player.ThrowSwordPressed || (player.DashPressed && activeSword != null))
+            {
+                throwInput = true;
+            }
+            if (player.RecallSwordPressed) RecallSword();
 
             CheckAutoPickUpSword();
         }
@@ -87,10 +92,9 @@ public class PlayerSwordTech : MonoBehaviour
 
     void RecallSword()
     {
-        if (activeSword != null)
+        if (activeSwordScript != null)
         {
-            Sword swordScript = activeSword.GetComponent<Sword>();
-            if (swordScript != null) swordScript.StartReturn();
+            activeSwordScript.StartReturn();
         }
     }
 
@@ -110,10 +114,9 @@ public class PlayerSwordTech : MonoBehaviour
 
     void InitiateDashToSword()
     {
-        if (activeSword == null) return;
-        Sword swordScript = activeSword.GetComponent<Sword>();
+        if (activeSword == null || activeSwordScript == null) return;
 
-        if (swordScript != null && swordScript.CanDashTo)
+        if (activeSwordScript.CanDashTo)
         {
             // Kiểm tra và tiêu hao nộ (Anima) - Đã bỏ check Null do Player cam kết Component này luôn tồn tại
             if (!player.Anima.HasEnoughAnima(dashAnimaCost))
@@ -123,7 +126,7 @@ public class PlayerSwordTech : MonoBehaviour
             }
             player.Anima.ConsumeAnima(dashAnimaCost);
 
-            swordScript.FreezeSword();
+            activeSwordScript.FreezeSword();
             dashTargetPosition = activeSword.transform.position;
 
             player.Movement.isDashing = true;
@@ -157,16 +160,47 @@ public class PlayerSwordTech : MonoBehaviour
         }
 
         // Tối ưu: Sử dụng camera đã được cache từ Start
-        Vector3 mouseWorldPosition = mainCamera.ScreenToWorldPoint(Input.mousePosition);
+        Vector3 mouseWorldPosition = mainCamera.ScreenToWorldPoint(player.GetPointerScreenPosition());
         mouseWorldPosition.z = 0f;
         Vector2 throwDirection = (mouseWorldPosition - transform.position).normalized;
 
-        activeSword = Instantiate(swordPrefab, transform.position, Quaternion.identity);
-        Sword newSwordScript = activeSword.GetComponent<Sword>();
-        if (newSwordScript != null)
+        activeSwordScript = GetSwordFromPool(transform.position);
+        if (activeSwordScript != null)
         {
-            newSwordScript.Launch(throwDirection, transform);
+            activeSword = activeSwordScript.gameObject;
+            activeSwordScript.Launch(throwDirection, transform, ReturnSwordToPool);
         }
+    }
+
+    private Sword GetSwordFromPool(Vector3 spawnPosition)
+    {
+        while (swordPool.Count > 0)
+        {
+            Sword pooled = swordPool.Pop();
+            if (pooled != null)
+            {
+                pooled.transform.SetPositionAndRotation(spawnPosition, Quaternion.identity);
+                pooled.gameObject.SetActive(true);
+                return pooled;
+            }
+        }
+
+        GameObject swordObj = Instantiate(swordPrefab, spawnPosition, Quaternion.identity);
+        return swordObj.GetComponent<Sword>();
+    }
+
+    private void ReturnSwordToPool(Sword sword)
+    {
+        if (sword == null) return;
+
+        if (activeSwordScript == sword)
+        {
+            activeSword = null;
+            activeSwordScript = null;
+        }
+
+        sword.gameObject.SetActive(false);
+        swordPool.Push(sword);
     }
 
     void ExecuteDash()
@@ -177,7 +211,7 @@ public class PlayerSwordTech : MonoBehaviour
             return;
         }
 
-        Vector2 currentPos = transform.position;
+        Vector2 currentPos = player.rb.position;
         Vector2 toTarget = dashTargetPosition - currentPos;
         float distance = toTarget.magnitude;
         float step = dashSpeed * Time.fixedDeltaTime;
@@ -185,7 +219,6 @@ public class PlayerSwordTech : MonoBehaviour
         if (distance <= step || distance < 0.1f)
         {
             player.rb.position = dashTargetPosition;
-            transform.position = dashTargetPosition;
             ResetDashState();
         }
         else
@@ -219,17 +252,15 @@ public class PlayerSwordTech : MonoBehaviour
 
     private void CheckAutoPickUpSword()
     {
-        if (activeSword != null && !player.Movement.isDashing)
+        if (activeSword != null && activeSwordScript != null && !player.Movement.isDashing)
         {
-            Sword swordScript = activeSword.GetComponent<Sword>();
-            if (swordScript != null && swordScript.CanBePickedUp)
+            if (activeSwordScript.CanBePickedUp)
             {
                 float sqrDistanceToSword = ((Vector2)transform.position - (Vector2)activeSword.transform.position).sqrMagnitude;
                 if (sqrDistanceToSword <= swordPickUpDistance * swordPickUpDistance)
                 {
                     Debug.Log("Nhân vật đi đến gần và tự động nhặt lại kiếm!");
-                    Destroy(activeSword);
-                    activeSword = null;
+                    ReturnSwordToPool(activeSwordScript);
                 }
             }
         }
@@ -252,7 +283,11 @@ public class PlayerSwordTech : MonoBehaviour
         player.health.SetDashInvincibility(false);
         enemiesHitDuringDash.Clear();
 
-        if (activeSword != null)
+        if (activeSwordScript != null)
+        {
+            ReturnSwordToPool(activeSwordScript);
+        }
+        else if (activeSword != null)
         {
             Destroy(activeSword);
             activeSword = null;
